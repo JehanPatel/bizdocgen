@@ -60,7 +60,7 @@ BizDocGen/
 
 ## Setup Guide (PowerShell)
 
-Run these commands once from the repository root (`C:\Code\TDS\BizDocGen`):
+Run these commands once from the repository root:
 
 ```powershell
 # 1. Create and activate the virtual environment
@@ -119,37 +119,37 @@ Open `config.json` and replace `YOUR_GEMINI_API_KEY` with your real API key:
 ### 1. Run on the Included Demo Project
 
 ```powershell
-C:\Code\TDS\BizDocGen\.venv\Scripts\Activate.ps1
+.\.venv\Scripts\Activate.ps1
 bizdocgen .\demo_project --entry main.py --format both --out-dir .\docs_output
 ```
 
 ### 2. Run on Any Other Repository
 
 ```powershell
-C:\Code\TDS\BizDocGen\.venv\Scripts\Activate.ps1
+<path-to-bizdocgen>\.venv\Scripts\Activate.ps1
 
 # Scan all Python files in another repo
-bizdocgen "C:\path\to\other-repo" --format both --out-dir "C:\path\to\other-repo\docs_output"
+bizdocgen "<path-to-other-repo>" --format both --out-dir "<path-to-other-repo>\docs_output"
 ```
 
 ### 3. Common Options
 
 ```powershell
 # Scope to a specific entry script (only reachable imports and subprocess scripts)
-bizdocgen "C:\path\to\other-repo" --entry "main.py" --format both --out-dir ".\docs_output"
+bizdocgen "<path-to-other-repo>" --entry "main.py" --format both --out-dir ".\docs_output"
 
 # Include the optional Technical Traceability appendix (maps rules back to .py files)
-bizdocgen "C:\path\to\other-repo" --entry "main.py" --format both --tech-appendix --out-dir ".\docs_output"
+bizdocgen "<path-to-other-repo>" --entry "main.py" --format both --tech-appendix --out-dir ".\docs_output"
 
 # Use an explicit config file
-bizdocgen "C:\path\to\other-repo" --config "C:\secure\bizdocgen\config.json" --format both
+bizdocgen "<path-to-other-repo>" --config "<path-to-config>\config.json" --format both
 
 # Export only Word or only HTML
-bizdocgen "C:\path\to\other-repo" --format docx --out-dir ".\docs_output"
-bizdocgen "C:\path\to\other-repo" --format html --out-dir ".\docs_output"
+bizdocgen "<path-to-other-repo>" --format docx --out-dir ".\docs_output"
+bizdocgen "<path-to-other-repo>" --format html --out-dir ".\docs_output"
 
 # Ignore .bizdocgen_cache.json and force fresh extraction
-bizdocgen "C:\path\to\other-repo" --no-cache --format both --out-dir ".\docs_output"
+bizdocgen "<path-to-other-repo>" --no-cache --format both --out-dir ".\docs_output"
 
 # Check installed version
 bizdocgen --version
@@ -182,7 +182,7 @@ bizdocgen --version
 
 ## Troubleshooting
 
-- **`Configuration file not found`** — Copy `config.example.json` to `config.json` in `C:\Code\TDS\BizDocGen` (or pass `--config <path>`).
+- **`Configuration file not found`** — Copy `config.example.json` to `config.json` in the repository root (or pass `--config <path>`).
 - **`must contain a valid non-empty 'gemini_api_key'`** — Replace the placeholder `"YOUR_GEMINI_API_KEY"` in `config.json` with your actual key.
 - **No PNG flowchart in `.docx`** — Run `playwright install chromium` inside `.venv`, or rely on the built-in structured step-flow box fallback.
 - **Re-running after small code edits** — Unchanged modules are served instantly from `.bizdocgen_cache.json`; use `--no-cache` to force a full refresh.
