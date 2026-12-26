@@ -1,0 +1,18 @@
+# Virtual environment
+.venv/
+venv/
+
+# Secrets & local configuration
+config.json
+
+# Caches & build artifacts
+.bizdocgen_cache.json
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+
+# Generated documents
+docs_output/
+*_flowchart.png
