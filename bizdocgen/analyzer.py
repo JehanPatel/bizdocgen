@@ -24,34 +24,65 @@ EXCLUDED_DIRS = {
     "node_modules",
     "build",
     "dist",
+    ".next",
+    "out",
+    "coverage",
     "docs_output",
 }
 
+PYTHON_EXTENSIONS = {".py"}
+TS_EXTENSIONS = {".ts", ".tsx"}
+JS_EXTENSIONS = {".js", ".jsx", ".mjs", ".cjs"}
+FRONTEND_EXTENSIONS = TS_EXTENSIONS | JS_EXTENSIONS
+SUPPORTED_EXTENSIONS = PYTHON_EXTENSIONS | FRONTEND_EXTENSIONS
+
 URL_PATTERN = re.compile(r"https?://[^\s'\"`<>]+", re.IGNORECASE)
+API_ROUTE_PATTERN = re.compile(
+    r"""['"`]((?:/api|/v\d+)/[A-Za-z0-9_.\-/:${}]*)['"`]""",
+    re.IGNORECASE,
+)
 FILE_PATH_PATTERN = re.compile(
     r"(?:^|[\s'\"])([A-Za-z0-9_.\-/\\]+\.(?:csv|xlsx|xls|json|xml|txt|log|pdf|docx|html|sqlite|db|yaml|yml|ini|cfg|parquet))(?:\b|$)",
+    re.IGNORECASE,
+)
+
+# JS/TS deterministic extraction patterns
+JS_BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+JS_LINE_COMMENT_RE = re.compile(r"(?<!:)//[^\n]*")
+JS_IMPORT_FROM_RE = re.compile(
+    r"""(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?['"]([^'"]+)['"]"""
+)
+JS_DYNAMIC_IMPORT_RE = re.compile(r"""\b(?:import|require)\s*\(\s*['"]([^'"]+)['"]\s*\)""")
+JS_CONST_RE = re.compile(
+    r"""^\s*(?:export\s+)?const\s+([A-Z][A-Z0-9_]*)\s*(?::[^=]+)?=\s*(['"`][^'"`\n]+['"`]|-?\d+(?:\.\d+)?|true|false)\s*;?""",
+    re.MULTILINE,
+)
+JS_HTTP_CALL_RE = re.compile(
+    r"""\b(?:fetch|axios(?:\.(?:get|post|put|patch|delete))?|api(?:\.(?:get|post|put|patch|delete))?)\s*\(\s*['"`]([^'"`\n]+)['"`]""",
     re.IGNORECASE,
 )
 
 
 @dataclass
 class ModuleMetadata:
-    """Deterministic facts extracted from a single Python file via AST."""
+    """Deterministic facts extracted from a single Python or JS/TS file."""
 
     rel_path: str
     abs_path: Path
     sha256: str
+    language: str = "python"
     local_imports: list[str] = field(default_factory=list)
     subprocess_scripts: list[str] = field(default_factory=list)
     constants: dict[str, str] = field(default_factory=dict)
     urls: list[str] = field(default_factory=list)
+    api_endpoints: list[str] = field(default_factory=list)
     file_paths: list[str] = field(default_factory=list)
     dependencies: list[str] = field(default_factory=list)
 
 
 @dataclass
 class ProjectAnalysis:
-    """Complete deterministic analysis of a Python project."""
+    """Complete deterministic analysis of a project."""
 
     project_root: Path
     entry_file: str | None
@@ -60,19 +91,27 @@ class ProjectAnalysis:
     edges: list[tuple[str, str]]
     broken_cycles: list[tuple[str, str]] = field(default_factory=list)
 
+    def language_counts(self) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        for meta in self.modules.values():
+            counts[meta.language] = counts.get(meta.language, 0) + 1
+        return dict(sorted(counts.items()))
+
     def format_hierarchy(self) -> str:
         """Render a concise, human-readable call/dependency hierarchy."""
+        show_lang = len(self.language_counts()) > 1
         lines: list[str] = []
         if self.entry_file:
             lines.append(f"Entry point: {self.entry_file}")
         lines.append("Bottom-up execution/analysis order:")
         for idx, mod in enumerate(self.bottom_up_order, start=1):
             meta = self.modules[mod]
+            tag = f"[{meta.language}] " if show_lang else ""
             if meta.dependencies:
                 deps = ", ".join(meta.dependencies)
-                lines.append(f"  {idx}. {mod} (uses: {deps})")
+                lines.append(f"  {idx}. {tag}{mod} (uses: {deps})")
             else:
-                lines.append(f"  {idx}. {mod} (leaf component)")
+                lines.append(f"  {idx}. {tag}{mod} (leaf component)")
         if self.broken_cycles:
             lines.append("Circular dependencies broken deterministically:")
             for src, dst in self.broken_cycles:
@@ -103,16 +142,47 @@ def _is_excluded(
     return any(part in excluded or part.endswith(".egg-info") for part in parts[:-1])
 
 
+def _detect_language(path: Path) -> str:
+    suffix = path.suffix.lower()
+    if suffix in PYTHON_EXTENSIONS:
+        return "python"
+    if suffix in TS_EXTENSIONS:
+        return "typescript"
+    return "javascript"
+
+
+def _is_supported_source_file(path: Path) -> bool:
+    name = path.name.lower()
+    if name.endswith(".d.ts") or name.endswith(".min.js") or name.endswith(".min.mjs"):
+        return False
+    return path.suffix.lower() in SUPPORTED_EXTENSIONS
+
+
+def discover_source_files(
+    project_root: Path,
+    extra_excluded_dirs: Iterable[str] = (),
+) -> list[Path]:
+    """Discover Python and JS/TS/React source files under project_root."""
+    files: list[Path] = []
+    for candidate in sorted(project_root.rglob("*")):
+        if not candidate.is_file():
+            continue
+        if not _is_supported_source_file(candidate):
+            continue
+        if not _is_excluded(candidate, project_root, extra_excluded_dirs):
+            files.append(candidate.resolve())
+    return files
+
+
 def discover_python_files(
     project_root: Path,
     extra_excluded_dirs: Iterable[str] = (),
 ) -> list[Path]:
     """Discover all Python files under project_root excluding boilerplate dirs."""
-    files: list[Path] = []
-    for candidate in sorted(project_root.rglob("*.py")):
-        if not _is_excluded(candidate, project_root, extra_excluded_dirs):
-            files.append(candidate.resolve())
-    return files
+    return [
+        p for p in discover_source_files(project_root, extra_excluded_dirs)
+        if p.suffix.lower() in PYTHON_EXTENSIONS
+    ]
 
 
 def _resolve_module_path(
@@ -264,7 +334,129 @@ def _is_script_exec_call(call_name: str) -> bool:
     } or call_name.endswith((".Popen", ".run_path", ".run_module"))
 
 
+def _strip_js_comments(source: str) -> str:
+    """Remove JS/TS block and line comments while preserving URLs."""
+    no_block = JS_BLOCK_COMMENT_RE.sub("", source)
+    return JS_LINE_COMMENT_RE.sub("", no_block)
+
+
+def _resolve_js_import(
+    project_root: Path,
+    current_file: Path,
+    specifier: str,
+    available_rel_paths: set[str],
+) -> str | None:
+    """Resolve a relative or @/ aliased JS/TS import to a project-local file."""
+    cleaned = specifier.strip()
+    if not cleaned:
+        return None
+
+    bases: list[Path] = []
+    if cleaned.startswith("."):
+        bases.append((current_file.parent / cleaned).resolve())
+    elif cleaned.startswith("@/"):
+        sub = cleaned[2:]
+        # Try common src roots relative to nearest frontend root or project root
+        for parent in (current_file.parent, *current_file.parents):
+            bases.append((parent / "src" / sub).resolve())
+            if parent == project_root:
+                break
+        bases.append((project_root / sub).resolve())
+    else:
+        return None
+
+    ext_order = (".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs")
+    for base in bases:
+        candidates: list[Path] = []
+        if base.suffix.lower() in SUPPORTED_EXTENSIONS:
+            candidates.append(base)
+        else:
+            for ext in ext_order:
+                candidates.append(base.with_suffix(ext))
+            for ext in ext_order:
+                candidates.append(base / f"index{ext}")
+
+        for candidate in candidates:
+            try:
+                rel = _normalize_rel(candidate, project_root)
+            except (ValueError, OSError):
+                continue
+            if rel in available_rel_paths:
+                return rel
+    return None
+
+
+def analyze_js_ts_file(
+    file_path: Path,
+    project_root: Path,
+    available_rel_paths: set[str],
+) -> ModuleMetadata:
+    """Extract deterministic imports, constants, and API endpoints from JS/TS/React files."""
+    rel_path = _normalize_rel(file_path, project_root)
+    source = file_path.read_text(encoding="utf-8", errors="replace")
+    sha256 = _sha256_file(file_path)
+    meta = ModuleMetadata(
+        rel_path=rel_path,
+        abs_path=file_path.resolve(),
+        sha256=sha256,
+        language=_detect_language(file_path),
+    )
+
+    cleaned = _strip_js_comments(source)
+    local_imports: set[str] = set()
+    urls: set[str] = set()
+    api_endpoints: set[str] = set()
+    file_paths: set[str] = set()
+
+    for match in JS_IMPORT_FROM_RE.findall(cleaned):
+        resolved = _resolve_js_import(project_root, file_path, match, available_rel_paths)
+        if resolved and resolved != rel_path:
+            local_imports.add(resolved)
+
+    for match in JS_DYNAMIC_IMPORT_RE.findall(cleaned):
+        resolved = _resolve_js_import(project_root, file_path, match, available_rel_paths)
+        if resolved and resolved != rel_path:
+            local_imports.add(resolved)
+
+    for const_name, const_val in JS_CONST_RE.findall(cleaned):
+        meta.constants[const_name] = const_val.strip()
+
+    for endpoint in JS_HTTP_CALL_RE.findall(cleaned):
+        ep = endpoint.strip()
+        if ep.startswith(("http://", "https://")):
+            urls.add(ep)
+        else:
+            api_endpoints.add(ep)
+
+    for route in API_ROUTE_PATTERN.findall(cleaned):
+        api_endpoints.add(route)
+
+    for url in URL_PATTERN.findall(cleaned):
+        urls.add(url.rstrip(").,;"))
+
+    for fp in FILE_PATH_PATTERN.findall(cleaned):
+        file_paths.add(fp)
+
+    meta.local_imports = sorted(local_imports)
+    meta.dependencies = sorted(local_imports)
+    meta.urls = sorted(urls)
+    meta.api_endpoints = sorted(api_endpoints)
+    meta.file_paths = sorted(file_paths)
+    return meta
+
+
 def analyze_single_file(
+    file_path: Path,
+    project_root: Path,
+    available_rel_paths: set[str],
+) -> ModuleMetadata:
+    """Dispatch static analysis for Python or JS/TS/React files."""
+    if file_path.suffix.lower() in FRONTEND_EXTENSIONS:
+        return analyze_js_ts_file(file_path, project_root, available_rel_paths)
+    return _analyze_python_file(file_path, project_root, available_rel_paths)
+
+
+def _analyze_python_file(
     file_path: Path,
     project_root: Path,
     available_rel_paths: set[str],
@@ -278,6 +470,7 @@ def analyze_single_file(
         rel_path=rel_path,
         abs_path=file_path.resolve(),
         sha256=sha256,
+        language="python",
     )
 
     try:
@@ -403,11 +596,14 @@ def analyze_single_file(
                 urls.add(match.rstrip(").,;"))
             for match in FILE_PATH_PATTERN.findall(text):
                 file_paths.add(match)
+            for match in API_ROUTE_PATTERN.findall(f'"{text}"'):
+                meta.api_endpoints.append(match)
 
     meta.local_imports = sorted(local_imports)
     meta.subprocess_scripts = sorted(subprocess_scripts)
     meta.dependencies = sorted(local_imports | subprocess_scripts)
     meta.urls = sorted(urls)
+    meta.api_endpoints = sorted(set(meta.api_endpoints))
     meta.file_paths = sorted(file_paths)
     return meta
 
@@ -451,19 +647,21 @@ def analyze_project(
     entry_file: str | Path | None = None,
     extra_excluded_dirs: Iterable[str] = (),
 ) -> ProjectAnalysis:
-    """Analyze a Python project and return modules sorted bottom-up."""
+    """Analyze a Python and/or JS/TS/React project and return modules sorted bottom-up."""
     root = Path(project_root).resolve()
     if not root.is_dir():
         raise FileNotFoundError(f"Project directory not found: {root}")
 
-    py_files = discover_python_files(root, extra_excluded_dirs=extra_excluded_dirs)
-    if not py_files:
-        raise ValueError(f"No Python (.py) files found in: {root}")
+    source_files = discover_source_files(root, extra_excluded_dirs=extra_excluded_dirs)
+    if not source_files:
+        raise ValueError(
+            f"No supported source files (.py, .ts, .tsx, .js, .jsx, .mjs, .cjs) found in: {root}"
+        )
 
-    available_rel_paths = {_normalize_rel(p, root) for p in py_files}
+    available_rel_paths = {_normalize_rel(p, root) for p in source_files}
     modules: dict[str, ModuleMetadata] = {}
-    for py_file in py_files:
-        meta = analyze_single_file(py_file, root, available_rel_paths)
+    for src_file in source_files:
+        meta = analyze_single_file(src_file, root, available_rel_paths)
         modules[meta.rel_path] = meta
 
     entry_rel: str | None = None

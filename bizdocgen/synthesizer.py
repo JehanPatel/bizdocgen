@@ -69,7 +69,7 @@ Respond with ONLY a valid JSON object conforming to this Pydantic JSON Schema:
 
 Requirements:
 - `mermaid_flowchart` must start with `flowchart TD` and depict the end-to-end business process including key decision diamonds (e.g., valid vs. invalid, alert escalation) using plain business labels in double quotes like `A["Receive Batch"]`.
-- `process_steps` must be numbered sequentially starting at 1 and tell a cohesive end-to-end story (not just one step per file).
+- `process_steps` must be numbered sequentially starting at 1 and tell a cohesive end-to-end story (not just one step per file). If both frontend screens and backend workflows exist, weave them together into the user-to-system operational journey.
 - `business_rules` must consolidate all important rules across all components with sequential IDs `BR-001`, `BR-002`, etc., preserving each rule's `source_module`.
 - `systems_and_data` must list all business inputs, outputs, reports, and alert channels.
 - `glossary` must define key business terms in plain English.

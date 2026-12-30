@@ -103,7 +103,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error during static analysis: {exc}", file=sys.stderr)
         return 1
 
-    print(f"      Discovered {len(analysis.modules)} module(s).")
+    lang_summary = ", ".join(
+        f"{count} {lang}" for lang, count in analysis.language_counts().items()
+    )
+    print(f"      Discovered {len(analysis.modules)} module(s) ({lang_summary}).")
     if analysis.broken_cycles:
         print(
             f"      Resolved {len(analysis.broken_cycles)} circular dependency link(s) deterministically."

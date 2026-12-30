@@ -2,14 +2,14 @@
 
 **Deterministic-first, bottom-up business documentation generator for Python projects.**
 
-`bizdocgen` analyzes an entire Python project—including nested local modules and subprocess-invoked `.py` scripts—and produces a clear, jargon-free Business Working Document / Standard Operating Procedure (SOP) in **Word (`.docx`)**, **standalone HTML (`.html`)**, or **both**.
+`bizdocgen` analyzes an entire **Python** and/or **JavaScript / TypeScript / React** project—including nested local modules, frontend screens, API endpoints, and subprocess-invoked `.py` scripts—and produces a clear, jargon-free Business Working Document / Standard Operating Procedure (SOP) in **Word (`.docx`)**, **standalone HTML (`.html`)**, or **both**.
 
 ---
 
 ## Key Features
 
 - **4-Stage Deterministic-First Pipeline**
-  1. **Static AST & Dependency Graph (`analyzer.py`)** — 0 AI calls. Resolves local imports, `subprocess` / `os.system` / `runpy` script calls, top-level constants, URLs, and file paths. Breaks circular dependencies deterministically and sorts modules bottom-up.
+  1. **Static Analysis & Dependency Graph (`analyzer.py`)** — 0 AI calls. Parses Python (`.py`) via AST and JS/TS/React (`.ts`, `.tsx`, `.js`, `.jsx`, `.mjs`, `.cjs`, skipping `.d.ts`) to resolve local imports, `@/` aliases, `subprocess` / `os.system` / `runpy` script calls, top-level constants, URLs, API endpoints, and file paths. Breaks circular dependencies deterministically and sorts modules bottom-up.
   2. **Bottom-Up Extraction (`extractor.py`)** — Summarizes leaf modules first and injects child `plain_summary` context into parent modules. Caches results atomically in `.bizdocgen_cache.json` keyed by file SHA-256 hash.
   3. **Executive Synthesis (`synthesizer.py`)** — Feeds only structured `ModuleBusinessLogic` summaries and the call hierarchy (never raw source code) into the AI agent to produce a single `BusinessDocument` schema with a Mermaid `flowchart TD` diagram.
   4. **Deterministic Export (`render_docx.py` / `render_html.py`)** — 0 extra AI calls. Generates styled Word (`.docx`) with embedded Mermaid PNG (via Playwright, with structured step-box fallback) and/or a self-contained HTML file with sticky sidebar TOC, inline Mermaid rendering, and Print / Save-as-PDF support.

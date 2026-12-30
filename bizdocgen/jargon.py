@@ -15,6 +15,13 @@ BANNED_TERMS: tuple[str, ...] = (
     "json",
     "loop",
     "class",
+    "usestate",
+    "useeffect",
+    "jsx",
+    "tsx",
+    "typescript",
+    "javascript",
+    "promise",
 )
 
 _PATTERNS = [

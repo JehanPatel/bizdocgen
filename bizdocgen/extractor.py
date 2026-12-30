@@ -27,12 +27,14 @@ BANNED_JARGON_INSTRUCTION = (
     "inputs, outputs, failure_behavior, or constants_explained. Specifically ban "
     "terms such as: dict, DataFrame, async, try/except, regex, JSON, loop, class, "
     "tuple, list comprehension, exception handler, stdout, stderr, subprocess, "
-    "argparse, or variable names. Translate everything into plain business language "
-    "(e.g., 'structured record', 'data table', 'validation check', 'automated alert'). "
+    "argparse, useState, useEffect, JSX, TSX, TypeScript, JavaScript, Promise, "
+    "callback, or variable names. Translate everything into plain business language "
+    "(e.g., 'structured record', 'data table', 'validation check', 'automated alert', "
+    "'user screen', 'form submission', 'status dashboard'). "
     "Only keep the exact relative filename in module_path and source_module for traceability."
 )
 
-EXTRACTOR_SYSTEM_PROMPT = f"""You are a Senior Business Analyst translating individual Python modules into plain-English business logic.
+EXTRACTOR_SYSTEM_PROMPT = f"""You are a Senior Business Analyst translating individual software modules (backend Python or frontend web screens/utilities) into plain-English business logic.
 
 You are strictly read-only. You MUST NOT execute commands or modify files. Analyze only the source code and context provided in the prompt.
 
@@ -114,13 +116,25 @@ def _build_extraction_prompt(
     urls_block = (
         "\n".join(f"- {u}" for u in meta.urls) if meta.urls else "None detected."
     )
+    endpoints_block = (
+        "\n".join(f"- {e}" for e in meta.api_endpoints)
+        if meta.api_endpoints
+        else "None detected."
+    )
     files_block = (
         "\n".join(f"- {p}" for p in meta.file_paths)
         if meta.file_paths
         else "None detected."
     )
+    lang_label = meta.language.capitalize()
+    focus_note = (
+        "For user-facing frontend screens/controls, describe what users see, enter, filter, or trigger and how results/errors are presented."
+        if meta.language in ("javascript", "typescript")
+        else "For backend workflows/services, describe the business checks, processing steps, routing rules, and data updates."
+    )
 
-    return f"""Analyze the following Python module and extract its business logic.
+    return f"""Analyze the following {lang_label} module and extract its business logic.
+{focus_note}
 
 Module path: {meta.rel_path}
 
@@ -131,6 +145,9 @@ Deterministic facts detected via static analysis:
 Top-level constants/thresholds:
 {constants_block}
 
+API routes/endpoints detected:
+{endpoints_block}
+
 External URLs/endpoints:
 {urls_block}
 
@@ -138,7 +155,7 @@ File paths referenced:
 {files_block}
 
 Source code of {meta.rel_path}:
-```python
+```{meta.language}
 {source_code}
 ```
 
